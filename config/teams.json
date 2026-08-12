@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "teams": [
+    {
+      "codexProjectId": "development",
+      "name": "Development",
+      "contextPath": "/Users/your-name/Projects",
+      "color": "#4F8CFF",
+      "icon": "square-terminal"
+    },
+    {
+      "codexProjectId": "content",
+      "name": "Content",
+      "contextPath": "/Users/your-name/Documents/Content",
+      "color": "#A879FF",
+      "icon": "palette"
+    },
+    {
+      "codexProjectId": "operations",
+      "name": "Operations",
+      "contextPath": "/Users/your-name/Documents/Operations",
+      "color": "#36D17E",
+      "icon": "briefcase-business"
+    },
+    {
+      "codexProjectId": "communication",
+      "name": "Communication",
+      "contextPath": "/Users/your-name/Documents/Communication",
+      "color": "#F4C542",
+      "icon": "feather"
+    },
+    {
+      "codexProjectId": "education",
+      "name": "Education",
+      "contextPath": "/Users/your-name/Documents/Education",
+      "color": "#FF7849",
+      "icon": "graduation-cap"
+    }
+  ]
+}

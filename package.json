@@ -1,0 +1,20 @@
+{
+  "name": "development-agent-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch server.mjs",
+    "start": "node server.mjs",
+    "launcher:install": "sh scripts/install-launcher.sh",
+    "launcher:stop": "sh scripts/stop-launcher.sh",
+    "test": "node --test",
+    "check": "node --check server.mjs && node --check src/agents-editor.mjs && node --check src/manifest-path.mjs && node --check src/skill-deleter.mjs && node --check src/skill-installer.mjs && node --check src/scanner.mjs && node --check public/app.js && sh -n launcher/agent-dashboard scripts/install-launcher.sh scripts/stop-launcher.sh && node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "lucide": "^1.31.0"
+  }
+}

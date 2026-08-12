@@ -1,0 +1,140 @@
+#!/bin/sh
+
+set -eu
+
+app_url="${AGENT_DASHBOARD_URL:-http://127.0.0.1:4317}"
+health_url="${app_url}/api/inventory"
+support_dir="${AGENT_DASHBOARD_SUPPORT_DIR:-${HOME}/Library/Application Support/Agent Dashboard}"
+log_dir="${AGENT_DASHBOARD_LOG_DIR:-${HOME}/Library/Logs/Agent Dashboard}"
+pid_file="${support_dir}/server.pid"
+lock_dir="${support_dir}/launch.lock"
+owns_launch_lock=0
+bundle_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+dashboard_root_file="${bundle_dir}/Resources/dashboard-root"
+
+mkdir -p "$support_dir" "$log_dir"
+
+log_message() {
+  printf '%s %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$1" >> "${log_dir}/launcher.log"
+}
+
+is_ready() {
+  /usr/bin/curl --silent --show-error --fail --max-time 2 "$health_url" >/dev/null 2>&1
+}
+
+managed_process_is_running() {
+  [ -s "$pid_file" ] || return 1
+  managed_pid=$(sed -n '1p' "$pid_file")
+  case "$managed_pid" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  /bin/kill -0 "$managed_pid" 2>/dev/null || return 1
+  process_command=$(/bin/ps -p "$managed_pid" -o command= 2>/dev/null || true)
+  case "$process_command" in
+    *"${dashboard_root}/server.mjs"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+open_dashboard() {
+  if [ "${AGENT_DASHBOARD_SKIP_OPEN:-0}" != "1" ]; then
+    /usr/bin/open "$app_url"
+  fi
+}
+
+acquire_launch_lock() {
+  if mkdir "$lock_dir" 2>/dev/null; then
+    printf '%s\n' "$$" > "${lock_dir}/owner.pid"
+    return 0
+  fi
+
+  sleep 0.1
+  lock_owner=$(sed -n '1p' "${lock_dir}/owner.pid" 2>/dev/null || true)
+  case "$lock_owner" in
+    ''|*[!0-9]*) ;;
+    *)
+      if /bin/kill -0 "$lock_owner" 2>/dev/null; then
+        owner_command=$(/bin/ps -p "$lock_owner" -o command= 2>/dev/null || true)
+        case "$owner_command" in
+          *agent-dashboard*) return 1 ;;
+        esac
+      fi
+      ;;
+  esac
+
+  /bin/unlink "${lock_dir}/owner.pid" 2>/dev/null || true
+  rmdir "$lock_dir" 2>/dev/null || return 1
+  mkdir "$lock_dir" 2>/dev/null || return 1
+  printf '%s\n' "$$" > "${lock_dir}/owner.pid"
+  return 0
+}
+
+release_launch_lock() {
+  [ "$owns_launch_lock" -eq 1 ] || return 0
+  /bin/unlink "${lock_dir}/owner.pid" 2>/dev/null || true
+  rmdir "$lock_dir" 2>/dev/null || true
+  owns_launch_lock=0
+  trap - EXIT HUP INT TERM
+}
+
+if is_ready; then
+  log_message "Dashboard already ready; opening existing server."
+  open_dashboard
+  exit 0
+fi
+
+if [ ! -r "$dashboard_root_file" ]; then
+  log_message "Missing dashboard root file: ${dashboard_root_file}"
+  exit 1
+fi
+
+dashboard_root=$(sed -n '1p' "$dashboard_root_file")
+if [ ! -f "${dashboard_root}/server.mjs" ] || [ ! -d "${dashboard_root}/node_modules" ]; then
+  log_message "Dashboard installation is incomplete at: ${dashboard_root}"
+  exit 1
+fi
+
+if acquire_launch_lock; then
+  owns_launch_lock=1
+  trap 'release_launch_lock' EXIT
+  trap 'release_launch_lock; exit 1' HUP INT TERM
+
+  if ! is_ready && ! managed_process_is_running; then
+    node_binary=""
+    for candidate in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node; do
+      if [ -x "$candidate" ]; then
+        node_binary="$candidate"
+        break
+      fi
+    done
+    if [ -z "$node_binary" ]; then
+      log_message "Node.js was not found in a standard macOS installation path."
+      exit 1
+    fi
+
+    log_message "Starting dashboard with ${node_binary}."
+    cd "$dashboard_root"
+    nohup "$node_binary" "${dashboard_root}/server.mjs" >> "${log_dir}/server.log" 2>&1 </dev/null &
+    server_pid=$!
+    printf '%s\n' "$server_pid" > "${pid_file}.new"
+    mv -f "${pid_file}.new" "$pid_file"
+  fi
+else
+  log_message "Another launcher instance is handling startup."
+fi
+
+attempt=0
+while [ "$attempt" -lt 30 ]; do
+  if is_ready; then
+    log_message "Dashboard ready at ${app_url}."
+    release_launch_lock
+    open_dashboard
+    exit 0
+  fi
+  attempt=$((attempt + 1))
+  sleep 0.5
+done
+
+log_message "Dashboard did not become ready within 15 seconds."
+release_launch_lock
+exit 1
